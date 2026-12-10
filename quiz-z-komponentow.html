@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quiz z komponentów</title>
+<meta name="claude:search" content="Interaktywny quiz jednokrotnego wyboru (odpowiedzi A, B, C) o komponentowym podejściu do wytwarzania aplikacji: Salesforce, Apex, LWC, Flow, bezpieczeństwo, style architektoniczne, OSGi, Quarkus, Spring, Web Components. Pytania są losowane z puli i znikają z niej po odpowiedzi, aż pula się wyczerpie albo zostanie zresetowana. Można wybrać wykład lub grupę pytań. Jasny i ciemny motyw. Inne nazwy: test wiedzy, powtórka do egzaminu.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Roboto:wght@400;500;700&display=swap">
+<style>
+/* Layout: one column like a paper test sheet. Status strip, scope picker, one question card, lettered answer rows (A, B, C). */
+:root {
+  --bg: #f2f5fa;
+  --surface: #ffffff;
+  --ink: #13233f;
+  --muted: #5a6a85;
+  --line: #d3dcea;
+  --accent: #1f5fae;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6eefa;
+  --good: #16703f;
+  --good-bg: #e3f4ea;
+  --bad: #b3261e;
+  --bad-bg: #fbe6e4;
+  --font-text: 'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1626;
+    --surface: #162136;
+    --ink: #e7edf8;
+    --muted: #9bacc6;
+    --line: #2a3b58;
+    --accent: #6ea8ee;
+    --accent-ink: #0b1626;
+    --accent-soft: #1c2d4a;
+    --good: #63d392;
+    --good-bg: #14352a;
+    --bad: #ff948b;
+    --bad-bg: #3b1d1d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1626;
+  --surface: #162136;
+  --ink: #e7edf8;
+  --muted: #9bacc6;
+  --line: #2a3b58;
+  --accent: #6ea8ee;
+  --accent-ink: #0b1626;
+  --accent-soft: #1c2d4a;
+  --good: #63d392;
+  --good-bg: #14352a;
+  --bad: #ff948b;
+  --bad-bg: #3b1d1d;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--font-text);
+  padding-block: 24px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+.head { padding-bottom: 14px; border-bottom: 2px solid var(--accent); }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 6px 0 0; color: var(--muted); font-size: 0.9375rem; max-width: 60ch; }
+
+.status { display: flex; flex-direction: column; gap: 8px; }
+.stats { display: flex; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); font-weight: 700; }
+.track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+#bar { height: 100%; width: 0; background: var(--accent); transition: width 0.25s; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.pick { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pick label { font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.pick select {
+  width: 100%; min-height: 48px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink);
+  font: 500 0.9375rem var(--font-text);
+}
+.ghost {
+  align-self: flex-end;
+  min-height: 48px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink);
+  font: 500 0.875rem var(--font-text); cursor: pointer;
+}
+.ghost:disabled { opacity: 0.45; cursor: default; }
+.ghost.armed { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); font-weight: 700; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 480px) { .card { padding: 16px; } }
+.meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.q { margin: 0; font-size: 1.3125rem; line-height: 1.4; font-weight: 500; text-wrap: balance; outline: none; overflow-wrap: anywhere; }
+code { font-family: var(--font-code); font-size: 0.88em; background: var(--accent-soft); padding: 0.1em 0.35em; border-radius: 4px; }
+
+.opts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.opt {
+  width: 100%; min-height: 56px; padding: 10px 12px;
+  display: flex; align-items: center; gap: 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.opt:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
+.ltr { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); font-weight: 700; font-size: 0.9375rem; }
+.txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mark { flex: none; width: 22px; height: 22px; display: grid; place-items: center; }
+.mark svg { width: 22px; height: 22px; }
+.opt[aria-disabled="true"] { cursor: default; }
+.opt.is-right { border-color: var(--good); background: var(--good-bg); }
+.opt.is-right .ltr { background: var(--good); border-color: var(--good); color: var(--surface); }
+.opt.is-right .mark { color: var(--good); }
+.opt.is-wrong { border-color: var(--bad); background: var(--bad-bg); }
+.opt.is-wrong .ltr { background: var(--bad); border-color: var(--bad); color: var(--surface); }
+.opt.is-wrong .mark { color: var(--bad); }
+.opt.is-dim { opacity: 0.6; }
+
+.result { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 12px 14px; border-radius: 10px; font-size: 0.9375rem; }
+.result.good { background: var(--good-bg); color: var(--good); }
+.result.bad { background: var(--bad-bg); color: var(--bad); }
+.result strong { font-weight: 700; }
+.note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.hint { display: none; margin: 0; font-size: 0.75rem; color: var(--muted); }
+@media (hover: hover) { .hint { display: block; } }
+
+.btn {
+  align-self: flex-start; min-height: 44px; padding: 0 20px;
+  border: 0; border-radius: 8px;
+  background: var(--accent); color: var(--accent-ink);
+  font: 700 1rem var(--font-text); cursor: pointer;
+}
+.btn.alt { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.end { display: flex; flex-direction: column; gap: 10px; }
+.eyebrow { margin: 0; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.score { margin: 0; font-size: 2.5rem; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.end .muted { margin: 0 0 6px; color: var(--muted); max-width: 52ch; }
+
+.foot { margin: 0; font-size: 0.8125rem; color: var(--muted); max-width: 62ch; }
+
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <h1>Quiz z komponentów</h1>
+    <p class="sub" id="sub"></p>
+  </header>
+
+  <section class="status" aria-label="Postęp">
+    <div class="stats">
+      <span>Pozostało <b id="left">0</b> z <b id="total">0</b></span>
+      <span>Poprawne <b id="ok">0</b> z <b id="ans">0</b></span>
+    </div>
+    <div class="track" id="track" role="progressbar" aria-label="Przerobione pytania" aria-valuemin="0" aria-valuenow="0" aria-valuemax="1"><div id="bar"></div></div>
+  </section>
+
+  <div class="controls">
+    <div class="pick">
+      <label for="scope">Zakres pytań</label>
+      <select id="scope"></select>
+    </div>
+    <button type="button" class="ghost" id="reset">Resetuj pulę</button>
+  </div>
+
+  <article class="card" id="card" aria-live="polite"></article>
+
+  <p class="foot">Materiały z testów nie zawierały klucza odpowiedzi. Klucz powstał na podstawie wykładów, a pytania oznaczone jako mniej pewne warto sprawdzić w notatkach. Pytania z wykładów mają podaną stronę w pliku PDF. Postęp zapisuje się w tej przeglądarce, a reset czyści całą pulę.</p>
+</main>
+
+<script>
+var LECT = ["Platforma Salesforce","Czym są komponenty","Model danych Salesforce","Baza danych Salesforce","Relacje w modelu danych","Wprowadzenie do Apex","Apex DML","Apex SOQL","Wyzwalacze Apex","Podstawy komponentów LWC","Komunikacja między komponentami LWC","Komponenty LWC w praktyce","Wybrane zagadnienia platformy","Automatyzacja modelu danych","Flow i Flow Builder","Analityka i raportowanie","Salesforce Einstein","Identyfikator rekordu","Architektura wielodostępna","Model bezpieczeństwa","Style architektoniczne","Podejście komponentowe: OSGi, Quarkus, Spring, Web Components"];
+var DATA = [{"id":1,"k":"t","s":1,"n":1,"q":"Chmura Salesforce dedykowana zarządzaniu klientami i sprzedażą to","o":["Commerce Cloud","Marketing Cloud","Sales Cloud"],"a":2},{"id":2,"k":"t","s":1,"n":2,"q":"W celu zbudowania hierarchii dostępu do zasobów org-a należy użyć:","o":["ról","profilów","licencji"],"a":0},{"id":3,"k":"t","s":1,"n":3,"q":"W celu zmodyfikowania uprawnień profilu użytkownika należy użyć:","o":["ról","zbiorów uprawnień","nie jest to możliwe"],"a":1},{"id":4,"k":"t","s":1,"n":4,"q":"Salesforce AppExchange służy do","o":["zarządzania użytkownikami i ich uprawnieniami","katalogu aplikacji i rozszerzeń","monitorowania komunikacji pomiędzy org-ami"],"a":1},{"id":5,"k":"t","s":1,"n":5,"q":"Pole typu Master-Detail oznacza","o":["referencję","relację","zgrupowanie tabel"],"a":1},{"id":6,"k":"t","s":1,"n":6,"q":"Pole typu Lookup","o":["grupuje n tabel","definiuje istnienie innej tabeli","określa odniesienie do innej tabeli"],"a":2},{"id":7,"k":"t","s":1,"n":7,"q":"Obiekty standardowe Salesforce w kodzie języka Apex:","o":["muszą być importowane","nie są dostępne","są mapowaniem obiektowo-relacyjnym"],"a":2},{"id":8,"k":"t","s":1,"n":8,"q":"Obiekty standardowe Salesforce w kodzie języka Apex:","o":["wymagają ręcznego importu","są dostępne automatycznie","muszą być instalowane z AppExchange"],"a":1},{"id":9,"k":"t","s":1,"n":9,"q":"Sufiks `__r` oznacza:","o":["tylko Lookup","tylko Master-Detail","Lookup lub Master-Detail"],"a":2},{"id":10,"k":"t","s":1,"n":10,"q":"Sufiks `__c` oznacza:","o":["relację typu lookup","element dodany przez developera","wartość stałą (od const)"],"a":1},{"id":11,"k":"t","s":1,"n":11,"q":"Kontekst wykonania kodu Apex:","o":["jest wspólny dla całego org-a","określa zasięg zmiennej statycznej","może być wyłączony"],"a":1},{"id":12,"k":"t","s":1,"n":12,"q":"Transakcja DML w Apex","o":["jest natychmiastowa i nieodwracalna","grupuje operacje w jedną jednostkę","zawsze działa niezależnie od limitów platformy"],"a":1},{"id":13,"k":"t","s":1,"n":13,"q":"W języku Apex interfejsy","o":["nie istnieją","istnieją","istnieją tylko w kodzie synchronicznym"],"a":1},{"id":14,"k":"t","s":1,"n":14,"q":"W języku Apex dziedziczenie","o":["jest możliwe","nie jest możliwe","jest możliwe w kodzie synchronicznym i niemożliwe w asynchronicznym"],"a":0},{"id":15,"k":"t","s":1,"n":15,"q":"Struktura danych `Trigger.new` zawsze jest","o":["kolekcją","kolekcją lub pojedynczym obiektem","dostępna w każdym triggerze"],"a":0},{"id":16,"k":"t","s":1,"n":16,"q":"Struktura danych `Trigger.old` zawsze jest","o":["kolekcją","kolekcją lub pojedynczym obiektem","dostępna w każdym triggerze"],"a":0},{"id":17,"k":"t","s":1,"n":17,"q":"Adnotacja `@future` może być użyta","o":["tylko dla metod statycznych","tylko dla klas","zarówno dla klas, jak i metod"],"a":0},{"id":18,"k":"t","s":1,"n":18,"q":"Adnotacja `@isTest` może definiować","o":["tylko metodę testową","tylko klasę testową","zarówno klasę, jak i metodę testową"],"a":2},{"id":19,"k":"t","s":1,"n":19,"q":"Komunikacja komponentów LWC w kierunku Dziecko → Rodzic możliwa jest za pomocą","o":["zdarzeń","adnotacji `@api`","obie z powyższych"],"a":0},{"id":20,"k":"t","s":1,"n":20,"q":"Komunikacja komponentów LWC w kierunku Rodzic → Dziecko możliwa jest za pomocą","o":["zdarzeń","adnotacji `@api`","obie z powyższych"],"a":1},{"id":21,"k":"t","s":2,"n":21,"q":"Kontener zarządza","o":["obiektami","komponentami","obiektami i komponentami"],"a":1},{"id":22,"k":"t","s":2,"n":22,"q":"Cykl życia dotyczy","o":["obiektów i komponentów","obiektów","komponentów"],"a":2,"note":"Wykład mówi tylko, że kontener zarządza cyklem życia komponentów. Odpowiedź C jest najbliższa temu zapisowi."},{"id":23,"k":"t","s":2,"n":23,"q":"Framework, który pozwala na dodanie komponentu w czasie wykonywania aplikacji, to","o":["OSGi","Quarkus","Java Spring"],"a":0},{"id":24,"k":"t","s":2,"n":24,"q":"Komponent (moduł) OSGi jest dostarczany jako","o":["jar","war","class"],"a":0},{"id":25,"k":"t","s":2,"n":25,"q":"OSGi ma architekturę","o":["warstwową","potokową","mikroserwisową"],"a":0},{"id":26,"k":"t","s":2,"n":26,"q":"Wdrożeniem OSGi jest","o":["Eclipse Equinox","Java Spring","Quarkus"],"a":0},{"id":27,"k":"t","s":2,"n":27,"q":"Chmurowy framework komponentowy to","o":["OSGi","Quarkus","Spring Boot"],"a":1},{"id":28,"k":"t","s":2,"n":28,"q":"Quarkus może być alternatywą dla","o":["Java Spring","Kubernetes","komponentów web-owych"],"a":0},{"id":29,"k":"t","s":2,"n":29,"q":"„Web Components” to","o":["np. komponenty React","zestaw natywnych technologii przeglądarek internetowych","zestaw interfejsów webowych"],"a":1},{"id":30,"k":"t","s":2,"n":30,"q":"„Html template”","o":["to np. plik Thymeleaf","nie zawiera CSS","definiuje strukturę komponentu webowego"],"a":2},{"id":31,"k":"t","s":2,"n":31,"q":"Separację komponentu webowego zapewnia","o":["Shadow DOM","Virtual DOM","Html template"],"a":0},{"id":32,"k":"t","s":2,"n":32,"q":"Komponenty webowe są komponentami warstwy","o":["prezentacji","aplikacji","internetowej"],"a":0},{"id":33,"k":"t","s":2,"n":33,"q":"Architektura warstwowa odzwierciedla podział","o":["techniczny","biznesowy","domenowy"],"a":0},{"id":34,"k":"t","s":2,"n":34,"q":"Antywzorzec architektury warstwowej „lej architektoniczny” może wystąpić","o":["tylko w otwartym modelu izolacji warstw","tylko w zamkniętym modelu izolacji warstw","w obu modelach"],"a":2,"note":"Wykład podaje, że w każdym rozwiązaniu warstwowym występują scenariusze leja, więc przyjęto odpowiedź „w obu modelach”."},{"id":35,"k":"t","s":2,"n":35,"q":"Centralna baza danych nie jest cechą architektury","o":["warstwowej","mikroserwisów","bazującej na usługach"],"a":1},{"id":36,"k":"t","s":2,"n":36,"q":"Aplikacja stosująca architekturę mikrojądra może być wdrażana","o":["tylko jako monolityczna","tylko jako rozproszona","zarówno monolityczna, jak i rozproszona"],"a":2},{"id":37,"k":"t","s":2,"n":37,"q":"Architektura bazująca na usługach","o":["określa styl architektoniczny każdej usługi","zawsze wykorzystuje wspólną bazę danych","wynika z podziału dziedzinowego"],"a":2},{"id":38,"k":"t","s":2,"n":38,"q":"Choreografia mikrousług jest realizowana za pomocą","o":["brokera","mediatora","rejestru"],"a":0},{"id":39,"k":"t","s":2,"n":39,"q":"Świadomość protokołu w odniesieniu do mikrousług oznacza","o":["publikowanie protokołu przez usługę","używanie wyłącznie otwartych protokołów","weryfikację przyjmowanych danych"],"a":0,"note":"Wykład definiuje ją jako możliwość wykrywania protokołu używanego przez usługę. Odpowiedź A jest najbliższa."},{"id":40,"k":"t","s":2,"n":40,"q":"Duplikacja instancji jest cechą architektury","o":["warstwowej","bazującej na usługach","mikrousług"],"a":2},{"id":41,"k":"t","s":2,"n":41,"q":"Definiowanie interfejsów komponentów jest","o":["dobrowolne","obowiązkowe","automatyczne"],"a":1},{"id":42,"k":"t","s":2,"n":42,"q":"Zarządzaniem komponentami zajmuje się","o":["biblioteka","maszyna wirtualna","kontener"],"a":2},{"id":43,"k":"t","s":2,"n":43,"q":"Komponent (moduł) OSGi nazywany jest","o":["bundle","package","jar"],"a":0},{"id":44,"k":"t","s":2,"n":44,"q":"OSGi oferuje kontener działający","o":["natywnie w chmurze","w systemie operacyjnym hosta","wewnątrz JVM"],"a":2},{"id":45,"k":"t","s":2,"n":45,"q":"Zmiany w rejestrze OSGi","o":["wymagają restartu aplikacji","nie wymagają restartu aplikacji","nie mogą być wprowadzone"],"a":1},{"id":46,"k":"t","s":2,"n":46,"q":"Aplikacja OSGi ma formę grupy","o":["warstw","mikroserwisów","komponentów bundle"],"a":2},{"id":47,"k":"t","s":2,"n":47,"q":"Komponent frameworka Quarkus nazywa się","o":["bean","bundle","pod"],"a":0},{"id":48,"k":"t","s":2,"n":48,"q":"Kontener frameworka Quarkus działa w czasie","o":["kompilacji kodu","ładowania kodu","wykonywania kodu"],"a":0},{"id":49,"k":"t","s":2,"n":49,"q":"Termin „Custom Elements” w odniesieniu do komponentów webowych oznacza","o":["nadpisywanie komponentów bibliotecznych","nadpisywanie znaczników html","definiowanie znaczników html"],"a":2},{"id":50,"k":"t","s":2,"n":50,"q":"Shadow DOM to","o":["synonim virtual DOM","sposób hermetyzacji komponentu webowego","virtual DOM w zakresie komponentu webowego"],"a":1},{"id":51,"k":"t","s":2,"n":51,"q":"Kontenerem dla komponentów webowych nie jest","o":["Blink","Gecko","OSGi"],"a":2},{"id":52,"k":"t","s":2,"n":52,"q":"Złożoność cyklomatyczna to liczba możliwych","o":["zależności pomiędzy komponentami","ścieżek wykonania kodu","cyklicznych żądań pomiędzy komponentami"],"a":1},{"id":53,"k":"t","s":2,"n":53,"q":"Cechą architektury potokowej jest","o":["jednokierunkowe przetwarzanie","możliwość budowy drzew przetwarzania","możliwość przetwarzania cyklicznego"],"a":0},{"id":54,"k":"t","s":2,"n":54,"q":"Architektura mikrojądra","o":["może być zrealizowana z wykorzystaniem mikrousług","dopuszcza bezpośrednią komunikację pomiędzy wtyczkami","zawsze jest monolityczna"],"a":0},{"id":55,"k":"t","s":2,"n":55,"q":"Styl projektowania „rozprzęgnięty” dotyczy","o":["warstw","potoków","mikrousług"],"a":2},{"id":101,"k":"w","l":1,"n":56,"q":"Instancja platformy Salesforce, będąca jednocześnie środowiskiem deweloperskim, to","o":["Org","AppExchange","App Launcher"],"a":0,"p":4},{"id":102,"k":"w","l":1,"n":57,"q":"Aplikacje Salesforce dostępne w Org-u uruchamia się za pomocą","o":["Object Managera","Schema Buildera","App Launchera"],"a":2,"p":8},{"id":103,"k":"w","l":1,"n":58,"q":"Aplikacje Salesforce, takie jak Sales czy Service, działają na","o":["osobnych bazach danych dla każdej aplikacji","tym samym modelu danych","modelu danych zależnym od przeglądarki"],"a":1,"p":8},{"id":104,"k":"w","l":1,"n":59,"q":"Experience Cloud służy do budowy aplikacji dla","o":["wyłącznie administratorów Org-a","użytkowników zewnętrznych, np. klientów i partnerów","wyłącznie pracowników firmy"],"a":1,"p":10},{"id":105,"k":"w","l":1,"n":60,"q":"Do narzędzi low-code Salesforce należą","o":["Object Manager, Flow i Lightning App Builder","Apex, LWC i SOQL","REST API, GraphQL i MuleSoft"],"a":0,"p":13},{"id":106,"k":"w","l":1,"n":61,"q":"Nowe wersje platformy Salesforce są wydawane","o":["raz w roku","co miesiąc","trzy razy w roku"],"a":2,"p":14},{"id":107,"k":"w","l":2,"n":62,"q":"Większe komponenty w inżynierii oprogramowania powstają z mniejszych przez","o":["dziedziczenie implementacji","kopiowanie kodu","kompozycję, a nie dziedziczenie"],"a":2,"p":22},{"id":108,"k":"w","l":2,"n":63,"q":"Do komponentów logiki biznesowej w Salesforce należą","o":["Flow, Trigger i Validation Rules","obiekty, pola i rekordy","dashboardy i kalendarze"],"a":0,"p":23},{"id":109,"k":"w","l":2,"n":64,"q":"Lightning Web Components są w Salesforce komponentami","o":["danych","interfejsu","integracyjnymi"],"a":1,"p":23},{"id":110,"k":"w","l":2,"n":65,"q":"REST API i GraphQL API są w Salesforce komponentami","o":["integracyjnymi","danych","interfejsu"],"a":0,"p":23},{"id":111,"k":"w","l":2,"n":66,"q":"Komponent charakteryzuje się","o":["dziedziczeniem implementacji po innych komponentach","brakiem własnego interfejsu","zamkniętą funkcjonalnością i hermetyzacją realizacji"],"a":2,"p":22},{"id":112,"k":"w","l":2,"n":67,"q":"Ten sam komponent we współczesnym przemyśle może być","o":["częścią tylko jednego systemu","częścią różnych systemów","użyty wyłącznie raz"],"a":1,"p":21},{"id":113,"k":"w","l":3,"n":68,"q":"Model danych Salesforce określa","o":["wyłącznie fizyczną strukturę tabel w bazie danych","sposób reprezentowania, organizowania i powiązania informacji","wybór silnika bazy danych dla Org-a"],"a":1,"p":27},{"id":114,"k":"w","l":3,"n":69,"q":"Poziomy dostępu oferowane przez model danych to","o":["profil, rola i licencja","org, instancja i tenant","obiekt, pole i rekord"],"a":2,"p":31},{"id":115,"k":"w","l":3,"n":70,"q":"External Objects pozwalają","o":["korzystać z danych zewnętrznego systemu bez kopiowania ich do Salesforce","importować dane zewnętrzne do tabel Org-a","tworzyć kopie zapasowe obiektów"],"a":0,"p":32},{"id":116,"k":"w","l":3,"n":71,"q":"Salesforce Data 360 służy do","o":["integracji, harmonizacji i ujednolicania danych z różnych źródeł","budowy interfejsu użytkownika","pisania wyzwalaczy"],"a":0,"p":32},{"id":117,"k":"w","l":3,"n":72,"q":"Obiekt Account w standardowym modelu danych reprezentuje","o":["osobę powiązaną z firmą","firmę lub klienta","szansę sprzedaży"],"a":1,"p":29},{"id":118,"k":"w","l":3,"n":73,"q":"Typ pola danych decyduje o","o":["wersji API Org-a","licencji użytkownika","komponencie UI użytym do prezentacji pola"],"a":2,"p":30},{"id":119,"k":"w","l":4,"n":74,"q":"Odpowiednikiem tabeli w bazie danych Salesforce jest","o":["obiekt","pole","rekord"],"a":0,"p":38},{"id":120,"k":"w","l":4,"n":75,"q":"Odpowiednikiem kolumny w bazie danych Salesforce jest","o":["obiekt","rekord","pole"],"a":2,"p":38},{"id":121,"k":"w","l":4,"n":76,"q":"Architekt lub administrator Salesforce nie wykonuje","o":["tworzenia własnych obiektów","wyboru bazy danych i zarządzania jej infrastrukturą","dodawania pól do obiektów standardowych"],"a":1,"p":37},{"id":122,"k":"w","l":4,"n":77,"q":"Obiekt (Object) w Salesforce jest","o":["definicją typu danych, jak tabela","instancją klasy w programowaniu obiektowym","pojedynczym rekordem"],"a":0,"p":40},{"id":123,"k":"w","l":4,"n":78,"q":"Do wizualizacji schematu bazy danych Org-a służy","o":["Flow Builder","Developer Console","Schema Builder"],"a":2,"p":41},{"id":124,"k":"w","l":4,"n":79,"q":"Pole Record Name tworzone przy obiekcie ma typ","o":["Lookup lub Master-Detail","Text lub Auto Number","Formula lub Roll-Up Summary"],"a":1,"p":42},{"id":125,"k":"w","l":4,"n":80,"q":"Typ pola Auto Number","o":["oblicza wartość na podstawie innych pól","automatycznie nadaje rekordom kolejne numery","pozwala wybrać jedną wartość z listy"],"a":1,"p":50},{"id":126,"k":"w","l":5,"n":81,"q":"Usunięcie rekordu Master w relacji Master-Detail powoduje","o":["wstawienie null w polach Detail","brak zmian w rekordach Detail","kaskadowe usunięcie rekordów Detail"],"a":2,"p":58},{"id":127,"k":"w","l":5,"n":82,"q":"Pole Roll-Up Summary jest dostępne w relacji","o":["Master-Detail","Lookup","External Lookup"],"a":0,"p":58},{"id":128,"k":"w","l":5,"n":83,"q":"Pole typu Lookup tworzy się w obiekcie","o":["nadrzędnym (Parent)","w obu obiektach","podrzędnym (Child)"],"a":2,"p":59},{"id":129,"k":"w","l":5,"n":84,"q":"Pojedynczy obiekt może mieć maksymalnie tyle pól typu Master-Detail:","o":["2","1","5"],"a":0,"p":58},{"id":130,"k":"w","l":5,"n":85,"q":"Relację wiele do wielu w Org-u realizuje się za pomocą","o":["specjalnego typu pola Many-to-Many","obiektu pośredniczącego (Junction Object)","pola Picklist z wieloma wartościami"],"a":1,"p":62},{"id":131,"k":"w","l":5,"n":86,"q":"Cechą relacji Lookup jest","o":["możliwość wstawienia null w polu relacji","kaskadowe usuwanie rekordów Child","dziedziczenie właściciela po rekordzie Parent"],"a":0,"p":60},{"id":132,"k":"w","l":5,"n":87,"q":"Obiekt Detail w relacji Master-Detail dziedziczy po obiekcie Master","o":["wyłącznie nazwę","nic, jest całkowicie niezależny","uprawnienia, widoczność i właściciela"],"a":2,"p":58},{"id":133,"k":"w","l":5,"n":88,"q":"External Lookup Relationship łączy","o":["dwa obiekty niestandardowe","obiekt z bazy Org-a z tabelą w zewnętrznej bazie danych","użytkownika z jego rolą"],"a":1,"p":54},{"id":134,"k":"w","l":6,"n":89,"q":"Język Apex","o":["nie rozróżnia wielkości liter","rozróżnia wielkość liter jak Java","rozróżnia ją tylko w nazwach klas"],"a":0,"p":65},{"id":135,"k":"w","l":6,"n":90,"q":"Ciągi znaków w Apex zapisuje się w","o":["podwójnych cudzysłowach","odwrotnych apostrofach","pojedynczych apostrofach"],"a":2,"p":66},{"id":136,"k":"w","l":6,"n":91,"q":"W Apex nie występują","o":["typy String i Date","typy prymitywne, np. int i boolean","kolekcje List, Set i Map"],"a":1,"p":66},{"id":137,"k":"w","l":6,"n":92,"q":"Typem bazowym dla wszystkich obiektów bazy danych w Apex jest","o":["Object","ID","sObject"],"a":2,"p":67},{"id":138,"k":"w","l":6,"n":93,"q":"Klasa w Apex może","o":["rozszerzać tylko jedną klasę i implementować wiele interfejsów","rozszerzać wiele klas","implementować tylko jeden interfejs"],"a":0,"p":77},{"id":139,"k":"w","l":6,"n":94,"q":"Klasa oznaczona jako abstract","o":["może mieć obiekty i pełni rolę klasy bazowej","musi zostać rozszerzona, nie można utworzyć jej obiektu","nie może zawierać metod"],"a":1,"p":77},{"id":140,"k":"w","l":6,"n":95,"q":"Domyślnie klasa w Apex","o":["nie może być klasą bazową innej klasy","może być klasą bazową","jest abstrakcyjna"],"a":0,"p":77},{"id":141,"k":"w","l":6,"n":96,"q":"Metody w Apex są domyślnie","o":["polimorficzne","abstrakcyjne","niepolimorficzne"],"a":2,"p":78},{"id":142,"k":"w","l":6,"n":97,"q":"Pole oznaczone jako transient","o":["jest tylko do odczytu","nie jest serializowane","jest współdzielone przez wszystkie instancje"],"a":1,"p":81},{"id":143,"k":"w","l":6,"n":98,"q":"Klasa oznaczona jako with sharing","o":["ignoruje zasady dostępu","stosuje zasady dostępu Salesforce","działa wyłącznie w kontekście asynchronicznym"],"a":1,"p":81},{"id":144,"k":"w","l":6,"n":99,"q":"Maksymalna liczba zapytań SOQL w transakcji synchronicznej to","o":["100","200","50 000"],"a":0,"p":72},{"id":145,"k":"w","l":6,"n":100,"q":"Czas życia zmiennej statycznej w Apex to","o":["czas trwania sesji użytkownika","czas do restartu Org-a","czas trwania kontekstu wykonania"],"a":2,"p":75},{"id":146,"k":"w","l":6,"n":101,"q":"Przez wartość do metod są przekazywane m.in. argumenty typu","o":["List i Map","Integer, Boolean i String","sObject i klasy użytkownika"],"a":1,"p":78},{"id":147,"k":"w","l":6,"n":102,"q":"Klasy wewnętrzne w Apex mogą być zagnieżdżone","o":["tylko na 1 poziom","na dowolną głębokość","w ogóle nie są dozwolone"],"a":0,"p":68},{"id":148,"k":"w","l":7,"n":103,"q":"Samo utworzenie obiektu w Apex, np. `new Account(...)`","o":["zapisuje go w bazie natychmiast","zapisuje go po zakończeniu kontekstu","nie zapisuje go w bazie danych"],"a":2,"p":96},{"id":149,"k":"w","l":7,"n":104,"q":"Rekord otrzymuje Id","o":["w momencie wywołania konstruktora","po wykonaniu insert","po wykonaniu update"],"a":1,"p":96},{"id":150,"k":"w","l":7,"n":105,"q":"Instrukcja upsert","o":["wykonuje insert, gdy rekord nie istnieje, lub update, gdy istnieje","scala zduplikowane rekordy","przywraca rekord z kosza"],"a":0,"p":94},{"id":151,"k":"w","l":7,"n":106,"q":"Rekord usunięty instrukcją delete trafia do","o":["trwałego usunięcia z bazy","archiwum raportów","Recycle Bin"],"a":2,"p":99},{"id":152,"k":"w","l":7,"n":107,"q":"Limit rekordów przetwarzanych w jednej transakcji DML to","o":["10 000","1 000","50 000"],"a":0,"p":94},{"id":153,"k":"w","l":7,"n":108,"q":"Błąd instrukcji DML (np. insert)","o":["zwraca obiekt SaveResult","jest ignorowany","zgłasza wyjątek DmlException"],"a":2,"p":105},{"id":154,"k":"w","l":7,"n":109,"q":"Wywołanie `Database.insert(records, false)`","o":["wycofuje wszystkie rekordy przy błędzie jednego","dopuszcza częściowe powodzenie i nie zgłasza wyjątku","ignoruje wszystkie błędy"],"a":1,"p":108},{"id":155,"k":"w","l":7,"n":110,"q":"Domyślna wartość parametru allOrNone w metodach klasy Database to","o":["false","true","null"],"a":1,"p":106},{"id":156,"k":"w","l":7,"n":111,"q":"Wynikiem Database.insert() jest obiekt","o":["Database.InsertResult","Database.DmlResult","Database.SaveResult"],"a":2,"p":110},{"id":157,"k":"w","l":7,"n":112,"q":"Wycofanie zmian w transakcji umożliwiają","o":["Database.setSavepoint() i Database.rollback()","try i finally","@future i Queueable"],"a":0,"p":111},{"id":158,"k":"w","l":7,"n":113,"q":"Przy tworzeniu rekordu Contact powiązanego relacją Lookup z Account należy najpierw","o":["wykonać insert rekordu Account","wykonać insert rekordu Contact","wykonać merge obu rekordów"],"a":0,"p":97},{"id":159,"k":"w","l":7,"n":114,"q":"Poprawny wzorzec pracy na wielu rekordach (Bulk DML) polega na","o":["wywołaniu insert wewnątrz pętli dla każdego rekordu","zebraniu rekordów w liście i jednym wywołaniu insert","użyciu osobnej transakcji dla każdego rekordu"],"a":1,"p":101},{"id":160,"k":"w","l":8,"n":115,"q":"SOQL jest językiem","o":["do wstawiania i usuwania rekordów","do definiowania obiektów","tylko do pobierania danych (SELECT)"],"a":2,"p":115},{"id":161,"k":"w","l":8,"n":116,"q":"W SOQL nie można","o":["używać klauzuli WHERE","używać symboli wieloznacznych * ani dowolnego JOIN","używać klauzuli ORDER BY"],"a":1,"p":115},{"id":162,"k":"w","l":8,"n":117,"q":"Zapytanie SOQL w kodzie Apex zapisuje się w","o":["nawiasach kwadratowych","cudzysłowach","nawiasach klamrowych"],"a":0,"p":114},{"id":163,"k":"w","l":8,"n":118,"q":"Wartość zmiennej Apex w zapytaniu SOQL poprzedza się","o":["znakiem @","znakiem $","dwukropkiem"],"a":2,"p":123},{"id":164,"k":"w","l":8,"n":119,"q":"Nazwę konta powiązanego z kontaktem pobiera zapytanie","o":["SELECT Contacts.Name FROM Account","SELECT Account.Name FROM Contact","SELECT AccountId.Name FROM Contact"],"a":1,"p":119},{"id":165,"k":"w","l":8,"n":120,"q":"Kontakty powiązane z kontem pobiera się podzapytaniem po nazwie obiektu","o":["w liczbie pojedynczej (Contact)","z sufiksem __c","w liczbie mnogiej (Contacts)"],"a":2,"p":120},{"id":166,"k":"w","l":8,"n":121,"q":"W relacji obiektów niestandardowych nazwa relacji kończy się sufiksem","o":["__r","__c","__rel"],"a":0,"p":122},{"id":167,"k":"w","l":8,"n":122,"q":"Wynik zapytania agregującego z GROUP BY jest zwracany jako","o":["SummaryResult","AggregateResult","Map<String, Integer>"],"a":1,"p":132},{"id":168,"k":"w","l":8,"n":123,"q":"Klauzula OFFSET","o":["ogranicza liczbę zwracanych rekordów","sortuje wyniki","pomija określoną liczbę rekordów"],"a":2,"p":129},{"id":169,"k":"w","l":8,"n":124,"q":"Klauzula FOR UPDATE","o":["blokuje rekordy do edycji w transakcji","aktualizuje wartości pól","zapisuje zmiany w bazie"],"a":0,"p":131},{"id":170,"k":"w","l":8,"n":125,"q":"Do wyszukiwania rekordów po tekście służy","o":["SOQL","DML","SOSL"],"a":2,"p":90},{"id":171,"k":"w","l":9,"n":126,"q":"W zdarzeniu before delete dostępna jest","o":["tylko Trigger.new","tylko Trigger.old","zarówno Trigger.new, jak i Trigger.old"],"a":1,"p":142},{"id":172,"k":"w","l":9,"n":127,"q":"W zdarzeniu before insert dostępna jest","o":["tylko Trigger.new","tylko Trigger.old","zarówno Trigger.new, jak i Trigger.old"],"a":0,"p":142},{"id":173,"k":"w","l":9,"n":128,"q":"Trigger.new i Trigger.old są dostępne jednocześnie w zdarzeniu","o":["before update","before insert","after undelete"],"a":0,"p":142},{"id":174,"k":"w","l":9,"n":129,"q":"Rekord w zdarzeniu after insert","o":["nie ma jeszcze Id","jest dostępny tylko w Trigger.old","ma już nadane Id"],"a":2,"p":139},{"id":175,"k":"w","l":9,"n":130,"q":"Wartości pól rekordu można bezpośrednio zmieniać w zdarzeniu","o":["after insert","before insert","after delete"],"a":1,"p":138},{"id":176,"k":"w","l":9,"n":131,"q":"Metoda addError()","o":["zapisuje błąd w obiekcie logów","kończy działanie wszystkich triggerów","zatrzymuje zapis rekordu i wyświetla komunikat użytkownikowi"],"a":2,"p":137},{"id":177,"k":"w","l":9,"n":132,"q":"W razie błędu w triggerze","o":["wszystkie zmiany wykonane w jego obrębie są wycofywane","zmiany zostają zapisane częściowo","zmiany pozostają, a błąd jest tylko logowany"],"a":0,"p":136},{"id":178,"k":"w","l":9,"n":133,"q":"Zmienne kontekstowe triggera zawiera klasa","o":["System.Context","System.Trigger","Database.Trigger"],"a":1,"p":140},{"id":179,"k":"w","l":9,"n":134,"q":"Zablokowanie usunięcia rekordu realizuje się w zdarzeniu","o":["after delete","before delete","after undelete"],"a":1,"p":138},{"id":180,"k":"w","l":9,"n":135,"q":"Trigger.newMap to","o":["mapa nowych rekordów indeksowana po Id","lista starych rekordów","liczba rekordów w triggerze"],"a":0,"p":141},{"id":181,"k":"w","l":10,"n":136,"q":"LWC bazuje na natywnych technologiach","o":["Java Servlets i JSP","Visualforce i Aura","Custom Elements, HTML Templates, Shadow DOM i moduły ES6"],"a":2,"p":155},{"id":182,"k":"w","l":10,"n":137,"q":"Plik z logiką komponentu LWC to","o":["plik .js","plik .html","plik .js-meta.xml"],"a":0,"p":156},{"id":183,"k":"w","l":10,"n":138,"q":"Plik .js-meta.xml komponentu LWC zawiera","o":["szablon interfejsu","logikę obsługi zdarzeń","metadane, np. miejsca użycia komponentu"],"a":2,"p":159},{"id":184,"k":"w","l":10,"n":139,"q":"Opcjonalnymi plikami komponentu LWC są","o":["plik .html i .js","plik stylu .css i ikona .svg","plik .js-meta.xml"],"a":1,"p":156},{"id":185,"k":"w","l":10,"n":140,"q":"Głównym elementem szablonu LWC, wymaganym w każdym komponencie, jest","o":["<div>","<body>","<template>"],"a":2,"p":164},{"id":186,"k":"w","l":10,"n":141,"q":"Klasa bazowa komponentu LWC to","o":["Component","LightningElement","LightningBase"],"a":1,"p":169},{"id":187,"k":"w","l":10,"n":142,"q":"Przed złośliwym kodem komponenty LWC chroni","o":["Lightning Locker / Lightning Web Security","Flow Builder","Object Manager"],"a":0,"p":162},{"id":188,"k":"w","l":10,"n":143,"q":"Komponent LWC uruchamia się","o":["na serwerze Apex","w bazie danych Org-a","bezpośrednio w przeglądarce użytkownika"],"a":2,"p":170},{"id":189,"k":"w","l":10,"n":144,"q":"LWC działa szybciej niż starszy framework Salesforce","o":["Aura","React","Angular"],"a":0,"p":162},{"id":190,"k":"w","l":11,"n":145,"q":"Dziecko wysyła zdarzenie do rodzica za pomocą","o":["metody publish","dispatchEvent z obiektem CustomEvent","adnotacji @api"],"a":1,"p":179},{"id":191,"k":"w","l":11,"n":146,"q":"Dane przesyłane w zdarzeniu CustomEvent znajdują się we właściwości","o":["payload","data","detail"],"a":2,"p":180},{"id":192,"k":"w","l":11,"n":147,"q":"Rodzic odbiera zdarzenie `notify` atrybutem","o":["onnotify","notify","@notify"],"a":0,"p":180},{"id":193,"k":"w","l":11,"n":148,"q":"Komunikacja między komponentami rodzeństwa odbywa się","o":["bezpośrednio przez @api","za pośrednictwem wspólnego rodzica","wyłącznie przez Apex"],"a":1,"p":181},{"id":194,"k":"w","l":11,"n":149,"q":"Komunikacja niezależna od hierarchii komponentów to wzorzec","o":["Publish–Subscribe","Request–Response","Parent–Child"],"a":0,"p":182},{"id":195,"k":"w","l":11,"n":150,"q":"Ograniczeniem omawianego mechanizmu Pub/Sub jest","o":["konieczność użycia Apex","działanie tylko w obrębie jednej strony","brak możliwości subskrypcji"],"a":1,"p":187},{"id":196,"k":"w","l":11,"n":151,"q":"Subskrypcję zdarzenia w komponencie rejestruje się zwykle w metodzie","o":["constructor","disconnectedCallback","connectedCallback"],"a":2,"p":185},{"id":197,"k":"w","l":11,"n":152,"q":"Komponent dziecka udostępnia właściwość rodzicowi za pomocą adnotacji","o":["@api","@track","@wire"],"a":0,"p":177},{"id":198,"k":"w","l":12,"n":153,"q":"Lightning Data Service umożliwia","o":["wyłącznie wywoływanie Apex","tworzenie triggerów","dostęp do rekordów bez pisania kodu Apex"],"a":2,"p":190},{"id":199,"k":"w","l":12,"n":154,"q":"Funkcję getRecord importuje się z modułu","o":["c/pubsub","lightning/uiRecordApi","@salesforce/apex"],"a":1,"p":190},{"id":200,"k":"w","l":12,"n":155,"q":"Imperatywne wywołanie metody Apex w LWC zwraca","o":["wynik synchronicznie","strumień danych","obiekt Promise obsługiwany przez then i catch"],"a":2,"p":192},{"id":201,"k":"w","l":12,"n":156,"q":"Parametr z prefiksem $ w @wire, np. `$industry`, jest","o":["reaktywny, zmiana wartości odświeża dane","stały i nie można go zmieniać","dostępny tylko w Apex"],"a":0,"p":193},{"id":202,"k":"w","l":12,"n":157,"q":"Opcja `cacheable: true` w @wire","o":["wyłącza komunikację z Apex","włącza buforowanie wyników","wymusza odświeżanie przy każdym renderowaniu"],"a":1,"p":196},{"id":203,"k":"w","l":12,"n":158,"q":"Dobrą praktyką jest używanie","o":["zawsze Apex","Lightning Data Service tam, gdzie to możliwe","funkcji eval() do dynamicznych danych"],"a":1,"p":195},{"id":204,"k":"w","l":12,"n":159,"q":"W komponentach LWC nigdy nie należy używać","o":["eval() ani dynamicznego HTML-a","const i let","try/catch"],"a":0,"p":198},{"id":205,"k":"w","l":13,"n":160,"q":"Console App umożliwia","o":["tworzenie obiektów","pisanie kodu Apex","pracę na wielu rekordach jednocześnie"],"a":2,"p":201},{"id":206,"k":"w","l":13,"n":161,"q":"Interfejs obsługujący komponenty LWC i Agentforce to","o":["Salesforce Classic","Visualforce","Lightning Experience"],"a":2,"p":203},{"id":207,"k":"w","l":13,"n":162,"q":"Salesforce CLI lokalnie nie pozwala na","o":["edycję plików","uruchamianie kodu Apex i bezpośredni dostęp do bazy","podgląd zasobów statycznych"],"a":1,"p":206},{"id":208,"k":"w","l":13,"n":163,"q":"Lokalnie z Org-iem pracuje się za pomocą","o":["Salesforce CLI i VS Code z Salesforce Extension Pack","Object Managera","App Launchera"],"a":0,"p":205},{"id":209,"k":"w","l":13,"n":164,"q":"Lightning Pages to","o":["widoki składające się na aplikację, np. strony rekordów i strony główne","pliki konfiguracyjne CLI","reguły walidacyjne"],"a":0,"p":202},{"id":210,"k":"w","l":14,"n":165,"q":"Roll-Up Summary Field aktualizuje wartości","o":["w rekordzie podrzędnym na podstawie nadrzędnego","we wszystkich rekordach obiektu","w rekordzie nadrzędnym na podstawie rekordów podrzędnych"],"a":2,"p":219},{"id":211,"k":"w","l":14,"n":166,"q":"Matching Rules określają","o":["sposób reakcji, a Duplicate Rules kryterium tożsamości","kryterium tożsamości rekordów, a Duplicate Rules sposób reakcji","uprawnienia do rekordów"],"a":1,"p":221},{"id":212,"k":"w","l":14,"n":167,"q":"Validation Rules określają","o":["kto widzi rekord","warunki, które muszą być spełnione, aby rekord mógł zostać zapisany","jak są obliczane pola formuł"],"a":1,"p":215},{"id":213,"k":"w","l":14,"n":168,"q":"External ID pozwala","o":["identyfikować rekordy na podstawie identyfikatorów z systemów zewnętrznych","zmienić ID rekordu","ukryć pole przed użytkownikami"],"a":0,"p":214},{"id":214,"k":"w","l":14,"n":169,"q":"Reguły na poziomie modelu danych działają","o":["tylko przy wprowadzaniu przez formularz","tylko w kodzie Apex","niezależnie od tego, czy dane wprowadza formularz, API czy import"],"a":2,"p":213},{"id":215,"k":"w","l":14,"n":170,"q":"Złożone reguły obejmujące wiele rekordów, np. kolizje rezerwacji, realizuje się za pomocą","o":["Apex Triggers","pól Required","pól Unique"],"a":0,"p":224},{"id":216,"k":"w","l":14,"n":171,"q":"Duplicate Rule może","o":["wyłącznie usuwać duplikaty","wyłącznie logować błędy","zablokować zapis, wyświetlić ostrzeżenie lub dopuścić zapis z rejestracją zdarzenia"],"a":2,"p":221},{"id":217,"k":"w","l":15,"n":172,"q":"Flow Builder jest","o":["językiem programowania","graficznym narzędziem do tworzenia Flow","bazą danych"],"a":1,"p":232},{"id":218,"k":"w","l":15,"n":173,"q":"Kolejność ewolucji narzędzi automatyzacji to","o":["Flow Builder → Process Builder → Workflow Rules","Workflow Rules → Process Builder → Flow Builder","Process Builder → Workflow Rules → Flow Builder"],"a":1,"p":234},{"id":219,"k":"w","l":15,"n":174,"q":"Flow z formularzami i udziałem użytkownika to","o":["Autolaunched Flow","Schedule-Triggered Flow","Screen Flow"],"a":2,"p":240},{"id":220,"k":"w","l":15,"n":175,"q":"Flow uruchamiany według harmonogramu to","o":["Schedule-Triggered Flow","Screen Flow","Platform Event-Triggered Flow"],"a":0,"p":242},{"id":221,"k":"w","l":15,"n":176,"q":"Flow bez ekranów i bez własnego wyzwalacza, wywoływany np. z Apex lub innego Flow, to","o":["Screen Flow","Autolaunched Flow","Record-Triggered Flow"],"a":1,"p":244},{"id":222,"k":"w","l":15,"n":177,"q":"Element Flow odpowiadający if-else lub switch to","o":["Decision","Loop","Assignment"],"a":0,"p":256},{"id":223,"k":"w","l":15,"n":178,"q":"Element Loop jest odpowiednikiem","o":["if-else","try-catch","for lub while"],"a":2,"p":259},{"id":224,"k":"w","l":15,"n":179,"q":"Wewnątrz Loop nie należy umieszczać","o":["elementu Assignment","elementu Decision","elementów Get, Create, Update i Delete Records"],"a":2,"p":282},{"id":225,"k":"w","l":15,"n":180,"q":"Zmienna $Record w Flow zawiera","o":["rekord, który wyzwolił Record-Triggered Flow","zalogowanego użytkownika","informacje o organizacji"],"a":0,"p":273},{"id":226,"k":"w","l":15,"n":181,"q":"Fault Connector","o":["wybiera ścieżkę wg warunku","przekierowuje przepływ w razie błędu elementu","wraca na początek pętli"],"a":1,"p":268},{"id":227,"k":"w","l":16,"n":182,"q":"Raport będący płaską listą rekordów bez grupowania to","o":["Tabular","Summary","Matrix"],"a":0,"p":307},{"id":228,"k":"w","l":16,"n":183,"q":"Raport grupujący dane według wierszy i kolumn to","o":["Summary","Joined","Matrix"],"a":2,"p":309},{"id":229,"k":"w","l":16,"n":184,"q":"Raport łączący kilka bloków w jednym zestawieniu to","o":["Tabular","Joined","Matrix"],"a":1,"p":310},{"id":230,"k":"w","l":16,"n":185,"q":"Dashboard","o":["jest samodzielnym źródłem danych","zastępuje raporty","prezentuje dane z raportów i nie jest samodzielnym źródłem danych"],"a":2,"p":313},{"id":231,"k":"w","l":16,"n":186,"q":"Running User dashboardu to","o":["użytkownik, którego uprawnienia wyznaczają zakres danych","użytkownik, który ostatnio otworzył dashboard","administrator Org-a"],"a":0,"p":321},{"id":232,"k":"w","l":16,"n":187,"q":"Dynamic Dashboard pokazuje","o":["zawsze dane administratora","dane zgodne z uprawnieniami aktualnie oglądającej osoby","dane wybrane w profilu"],"a":1,"p":323},{"id":233,"k":"w","l":16,"n":188,"q":"Poziomy dostępu do folderu raportów to","o":["Read, Create i Delete","Viewer, Editor i Manager","Owner, Member i Guest"],"a":1,"p":312},{"id":234,"k":"w","l":16,"n":189,"q":"Report Type określa","o":["obiekty, relacje i pola dostępne w raporcie","kolor wykresu","harmonogram odświeżania"],"a":0,"p":302},{"id":235,"k":"w","l":16,"n":190,"q":"Reporting Snapshot","o":["tworzy kopię dashboardu","wysyła raport e-mailem","utrwala wyniki raportu w obiekcie docelowym według harmonogramu"],"a":2,"p":304},{"id":236,"k":"w","l":17,"n":191,"q":"Analityka opisowa odpowiada na pytanie","o":["dlaczego to się wydarzyło","co się wydarzyło","co należy zrobić"],"a":1,"p":335},{"id":237,"k":"w","l":17,"n":192,"q":"Analityka preskryptywna odpowiada na pytanie","o":["co się wydarzyło","co może się wydarzyć","co należy zrobić, aby uzyskać lepszy wynik"],"a":2,"p":335},{"id":238,"k":"w","l":17,"n":193,"q":"Współczesna nazwa Einstein Analytics to","o":["CRM Analytics","Tableau CRM","Data 360"],"a":0,"p":336},{"id":239,"k":"w","l":17,"n":194,"q":"Einstein Discovery wykorzystuje przede wszystkim uczenie maszynowe","o":["nadzorowane","nienadzorowane","ze wzmocnieniem"],"a":0,"p":350},{"id":240,"k":"w","l":17,"n":195,"q":"Zmienna określająca przewidywany wynik w Einstein Discovery to","o":["Predictor Variable","Outcome Variable","Training Data"],"a":1,"p":351},{"id":241,"k":"w","l":17,"n":196,"q":"Miara (Measure) w zbiorze danych CRM Analytics to","o":["opis kategorii, np. region","nazwa zbioru danych","wartość liczbowa, np. przychód"],"a":2,"p":339},{"id":242,"k":"w","l":17,"n":197,"q":"Recipe w CRM Analytics to","o":["rodzaj dashboardu","typ modelu predykcyjnego","wizualny mechanizm przygotowania i transformacji danych"],"a":2,"p":342},{"id":243,"k":"w","l":17,"n":198,"q":"Lens służy do","o":["interaktywnej eksploracji zbioru danych","wdrażania modelu","tworzenia triggerów"],"a":0,"p":345},{"id":244,"k":"w","l":18,"n":199,"q":"Record ID w Salesforce ma postać","o":["10-cyfrowej liczby","18-znakowego ciągu alfanumerycznego","identyfikatora UUID"],"a":1,"p":360},{"id":245,"k":"w","l":18,"n":200,"q":"Pierwsze trzy znaki ID to","o":["suma kontrolna","numer organizacji","prefiks obiektu (Key Prefix)"],"a":2,"p":367},{"id":246,"k":"w","l":18,"n":201,"q":"Prefiks 001 w ID ma obiekt","o":["Account","User","Case"],"a":0,"p":367},{"id":247,"k":"w","l":18,"n":202,"q":"Ostatnie trzy znaki ID to","o":["prefiks obiektu","suma kontrolna zachowująca informację o wielkości liter","identyfikator Org-a"],"a":1,"p":369},{"id":248,"k":"w","l":18,"n":203,"q":"Aktualizacja rekordu","o":["nie zmienia jego ID","generuje nowe ID","zmienia prefiks ID"],"a":0,"p":362},{"id":249,"k":"w","l":18,"n":204,"q":"Pole Name rekordu","o":["jest niezmienne i unikalne","może być zmieniane i nie musi być unikalne","jest kluczem głównym"],"a":1,"p":365},{"id":250,"k":"w","l":18,"n":205,"q":"Pole Id pełni funkcję","o":["klucza obcego","indeksu pełnotekstowego","klucza głównego"],"a":2,"p":361},{"id":251,"k":"w","l":19,"n":206,"q":"Podstawową jednostką wielodostępności Salesforce jest","o":["Organization (Org)","użytkownik","aplikacja"],"a":0,"p":375},{"id":252,"k":"w","l":19,"n":207,"q":"Governor Limits","o":["zwiększają limity płatnych licencji","chronią współdzielone zasoby przed nadmiernym użyciem przez jednego klienta","ograniczają liczbę użytkowników Org-a"],"a":1,"p":390},{"id":253,"k":"w","l":19,"n":208,"q":"Limit operacji DML w transakcji synchronicznej to","o":["100","10 000","150"],"a":2,"p":391},{"id":254,"k":"w","l":19,"n":209,"q":"Utworzenie obiektu niestandardowego w Salesforce","o":["zapisuje metadane i nie tworzy fizycznej tabeli","tworzy nową fizyczną tabelę w bazie","wymaga zmiany schematu bazy danych"],"a":0,"p":380},{"id":255,"k":"w","l":19,"n":210,"q":"Multitenant Kernel to","o":["osobna baza danych klienta","wspólny mechanizm wykonawczy interpretujący metadane","narzędzie do wdrażania kodu"],"a":1,"p":388},{"id":256,"k":"w","l":19,"n":211,"q":"OrgID służy do","o":["identyfikacji użytkownika","numerowania rekordów","rozdzielania danych i metadanych poszczególnych klientów"],"a":2,"p":385},{"id":257,"k":"w","l":19,"n":212,"q":"Hyperforce jest","o":["zamiennikiem architektury wielodostępnej","językiem programowania","nowoczesną infrastrukturą chmurową, która nie zastępuje architektury wielodostępnej"],"a":2,"p":394},{"id":258,"k":"w","l":19,"n":213,"q":"W architekturze multi-tenant aktualizacje platformy są","o":["zarządzane centralnie","niezależne dla każdego klienta","wykonywane ręcznie przez klienta"],"a":0,"p":378},{"id":259,"k":"w","l":20,"n":214,"q":"Każdy użytkownik Salesforce ma","o":["wiele profili","dokładnie jedną licencję i jeden profil","wiele licencji"],"a":1,"p":410},{"id":260,"k":"w","l":20,"n":215,"q":"Zbiór uprawnień (Permission Set)","o":["zastępuje profil","ogranicza uprawnienia profilu","rozszerza uprawnienia profilu i nie zastępuje go"],"a":2,"p":420},{"id":261,"k":"w","l":20,"n":216,"q":"Uprawnienia z profilu i ze zbiorów uprawnień","o":["sumują się","wykluczają się nawzajem","obowiązuje tylko najnowszy zbiór"],"a":0,"p":420},{"id":262,"k":"w","l":20,"n":217,"q":"Dostęp do rekordów podległych pracowników umożliwia","o":["profil","hierarchia ról","licencja"],"a":1,"p":427},{"id":263,"k":"w","l":20,"n":218,"q":"Organization-Wide Defaults (OWD) określają","o":["uprawnienia systemowe","liczbę licencji","domyślny poziom dostępu do rekordów, których użytkownik nie jest właścicielem"],"a":2,"p":426},{"id":264,"k":"w","l":20,"n":219,"q":"Reguły udostępniania (Sharing Rules) mogą","o":["ograniczać dostęp do rekordów","rozszerzać dostęp do rekordów, ale nie go ograniczać","zmieniać profil użytkownika"],"a":1,"p":429},{"id":265,"k":"w","l":20,"n":220,"q":"Restriction Rules","o":["dodatkowo ograniczają widoczność rekordów","rozszerzają dostęp do rekordów","przypisują licencje"],"a":0,"p":432},{"id":266,"k":"w","l":20,"n":221,"q":"Ukrycie pola na Page Layout","o":["nie jest równoważne ograniczeniu dostępu do pola","w pełni chroni dane","działa jak Field-Level Security"],"a":0,"p":417},{"id":267,"k":"w","l":20,"n":222,"q":"Uprawnienie View All Data","o":["pozwala zarządzać użytkownikami","włącza dostęp do API","daje dostęp do odczytu wszystkich danych w organizacji"],"a":2,"p":433},{"id":268,"k":"w","l":20,"n":223,"q":"Słowo kluczowe with sharing w Apex","o":["zawsze wymusza CRUD i FLS","nie wymusza automatycznie kontroli uprawnień CRUD i FLS","wyłącza reguły udostępniania"],"a":1,"p":434},{"id":269,"k":"w","l":20,"n":224,"q":"Licencja użytkownika","o":["zastępuje profil","wyznacza maksymalny zakres uprawnień, które można nadać","określa rolę w hierarchii"],"a":1,"p":406},{"id":270,"k":"w","l":20,"n":225,"q":"Uprawnienia do obiektu określają","o":["na jakich rekordach, a profil jakie operacje","tylko widoczność pól","jakie operacje można wykonywać, a mechanizmy udostępniania na jakich rekordach"],"a":2,"p":425},{"id":271,"k":"w","l":20,"n":226,"q":"Zapytanie SOQL z WITH USER_MODE","o":["uwzględnia uprawnienia użytkownika, w tym CRUD i FLS","działa w kontekście systemowym","ignoruje uprawnienia"],"a":0,"p":435},{"id":272,"k":"w","l":21,"n":227,"q":"Komponent w odróżnieniu od modułu","o":["jest zawsze wdrażany razem z aplikacją","jest jednostką organizacji kodu, np. klasą lub plikiem","ma wyraźny interfejs i często jest wdrażany niezależnie"],"a":2,"p":443},{"id":273,"k":"w","l":21,"n":228,"q":"Jednostka wdrożeniowa (deployment unit) to","o":["najmniejszy artefakt, który można samodzielnie wdrożyć i uruchomić","pojedyncza klasa kodu","jedno żądanie do komponentu"],"a":0,"p":445},{"id":274,"k":"w","l":21,"n":229,"q":"Podział dziedzinowy jest","o":["kształtowany przez technologię wytwarzania","kształtowany przez specyfikę problemu i zrozumiały dla użytkowników","naturalny dla programistów"],"a":1,"p":446},{"id":275,"k":"w","l":21,"n":230,"q":"Standardowy układ architektury warstwowej to warstwy","o":["kontrolera, widoku i modelu","filtrów, potoków i brokera","prezentacji, biznesowa, trwałości i bazodanowa"],"a":2,"p":448},{"id":276,"k":"w","l":21,"n":231,"q":"Koncepcja warstw izolacji oznacza, że","o":["każda warstwa może pominąć inne","zmiany w jednej warstwie nie wpływają na pozostałe","warstwy współdzielą kod"],"a":1,"p":449},{"id":277,"k":"w","l":21,"n":232,"q":"Według zasady 80–20 lejem architektonicznym jest sytuacja, gdy żądań przelotowych jest","o":["powyżej 80%","poniżej 20%","dokładnie 50%"],"a":0,"p":451},{"id":278,"k":"w","l":21,"n":233,"q":"Wadą architektury warstwowej jest","o":["trudność skalowania horyzontalnego","brak możliwości wymiany warstwy","brak separacji zagadnień"],"a":0,"p":452},{"id":279,"k":"w","l":21,"n":234,"q":"Filtry w architekturze potokowej są","o":["stanowe i zależne od siebie","dwukierunkowe","bezstanowe i autonomiczne"],"a":2,"p":455},{"id":280,"k":"w","l":21,"n":235,"q":"Potoki w architekturze potokowej są kanałami","o":["dwukierunkowymi typu broadcast","jednokierunkowymi typu punkt-punkt","zawsze asynchronicznymi"],"a":1,"p":455},{"id":281,"k":"w","l":21,"n":236,"q":"Filtr przekształcający (Transformer) jest odpowiednikiem operacji","o":["reduce","map","sort"],"a":1,"p":456},{"id":282,"k":"w","l":21,"n":237,"q":"Przykładem zastosowania architektury potokowej są","o":["narzędzia ETL i platformy typu Apache Camel","aplikacje desktopowe z wtyczkami","systemy rezerwacji sterowane zdarzeniami"],"a":0,"p":457},{"id":283,"k":"w","l":21,"n":238,"q":"Architektura mikrojądra składa się z","o":["warstw i filtrów","brokera i mediatora","podstawowego systemu i wtyczek"],"a":2,"p":460},{"id":284,"k":"w","l":21,"n":239,"q":"Celem architektury mikrojądra jest zarządzanie","o":["liczbą warstw","ruchem sieciowym","złożonością cyklomatyczną"],"a":2,"p":459},{"id":285,"k":"w","l":21,"n":240,"q":"Wadą architektury mikrojądra jest","o":["konieczność obsługi rejestru wtyczek i kontraktu","brak skalowalności","brak możliwości wyłączania funkcji"],"a":0,"p":463},{"id":286,"k":"w","l":21,"n":241,"q":"W architekturze bazującej na usługach liczba usług domenowych zwykle","o":["sięga tysięcy","nie przekracza kilkunastu","jest zawsze równa 1"],"a":1,"p":464},{"id":287,"k":"w","l":21,"n":242,"q":"Warianty orkiestracji w architekturze sterowanej zdarzeniami to","o":["warstwa i potok","broker i mediator","wtyczka i mikrojądro"],"a":1,"p":470},{"id":288,"k":"w","l":21,"n":243,"q":"Mikrousługi zostały sformułowane w 2014 roku przez","o":["Roya Fieldinga i Tima Berners-Lee","Roberta Martina i Kenta Becka","Martina Fowlera i Jamesa Lewisa"],"a":2,"p":474},{"id":289,"k":"w","l":21,"n":244,"q":"Choreografia mikrousług charakteryzuje się","o":["brakiem centralnego koordynatora","centralnym mediatorem","jednokierunkowym przepływem przez filtry"],"a":0,"p":480},{"id":290,"k":"w","l":21,"n":245,"q":"Prawo Conwaya mówi, że organizacje projektują systemy","o":["odzwierciedlające ich własne struktury komunikacyjne","zawsze w architekturze warstwowej","zawsze w architekturze mikrousług"],"a":0,"p":484},{"id":291,"k":"w","l":21,"n":246,"q":"Mikrousługi bazują na koncepcji","o":["podziału technicznego","wspólnej bazy danych","ograniczonego kontekstu (bounded context)"],"a":2,"p":474},{"id":292,"k":"w","l":22,"n":247,"q":"Hermetyzacja jest","o":["dobrowolna w komponencie i obowiązkowa w obiekcie","obowiązkowa w komponencie i dobrowolna w obiekcie","obowiązkowa zarówno w komponencie, jak i w obiekcie"],"a":1,"p":488},{"id":293,"k":"w","l":22,"n":248,"q":"Dziedziczenie w komponentach jest","o":["powszechne","niemożliwe","rzadkie i dotyczy głównie interfejsów"],"a":2,"p":488},{"id":294,"k":"w","l":22,"n":249,"q":"Powtórne użycie komponentu następuje","o":["na poziomie binariów","poprzez polimorfizm i późne wiązanie","na poziomie kodu źródłowego"],"a":0,"p":488},{"id":295,"k":"w","l":22,"n":250,"q":"Do głównych zadań kontenera należy","o":["kompilacja kodu źródłowego","zarządzanie cyklem życia i rozwiązywanie zależności między komponentami","projektowanie interfejsu użytkownika"],"a":1,"p":489},{"id":296,"k":"w","l":22,"n":251,"q":"Do wad podejścia komponentowego należą","o":["reużywalność kodu","koszty integracji i większe wymagania dotyczące testów","niezależność zespołów"],"a":1,"p":492},{"id":297,"k":"w","l":22,"n":252,"q":"Skrót OSGi rozwija się jako","o":["Open Services Gateway initiative","Open Software Gateway interface","Object Service Group integration"],"a":0,"p":495},{"id":298,"k":"w","l":22,"n":253,"q":"Bundle OSGi to","o":["plik WAR","pakiet klas bez metadanych","plik JAR z dołączonym manifestem"],"a":2,"p":497},{"id":299,"k":"w","l":22,"n":254,"q":"Manifest bundle zawiera m.in.","o":["wersję oraz deklaracje importów i eksportów","kod źródłowy komponentu","wyniki testów"],"a":0,"p":497},{"id":300,"k":"w","l":22,"n":255,"q":"Service registry w OSGi","o":["wymaga restartu przy każdej zmianie","przechowuje dane biznesowe aplikacji","pozwala na zmiany bez restartu aplikacji (hot deploy)"],"a":2,"p":498},{"id":301,"k":"w","l":22,"n":256,"q":"Stan bundle, w którym metoda BundleActivator.start została wywołana, ale jeszcze się nie zakończyła, to","o":["ACTIVE","STARTING","RESOLVED"],"a":1,"p":501},{"id":302,"k":"w","l":22,"n":257,"q":"Środowisko Eclipse IDE jest oparte na","o":["Apache Felix","Apache Karaf","Eclipse Equinox"],"a":2,"p":502},{"id":303,"k":"w","l":22,"n":258,"q":"Quarkus powstał w 2019 roku w firmie","o":["Red Hat","Pivotal","Oracle"],"a":0,"p":505},{"id":304,"k":"w","l":22,"n":259,"q":"Skrót CDI w Quarkus oznacza","o":["Component Deployment Interface","Contexts and Dependency Injection","Container Dependency Integration"],"a":1,"p":506},{"id":305,"k":"w","l":22,"n":260,"q":"Zależności w kontenerze CDI wstrzykuje adnotacja","o":["@Inject","@Autowired","@Wire"],"a":0,"p":506},{"id":306,"k":"w","l":22,"n":261,"q":"Metody cyklu życia beana w Quarkus oznacza się adnotacjami","o":["@Start i @Stop","@PostConstruct i @PreDestroy","@Init i @Close"],"a":1,"p":509},{"id":307,"k":"w","l":22,"n":262,"q":"Extension w Quarkus to","o":["pojedynczy bean","kontener CDI","moduł funkcjonalny dostarczający integracje i beany"],"a":2,"p":507},{"id":308,"k":"w","l":22,"n":263,"q":"W Springu tworzeniem i wstrzykiwaniem komponentów zarządza","o":["kontener OSGi","przeglądarka","kontener IoC"],"a":2,"p":514},{"id":309,"k":"w","l":22,"n":264,"q":"Wstrzykiwanie zależności w Springu może być","o":["tylko konstruktorowe","konstruktorowe, setterowe lub na polu","tylko na polu"],"a":1,"p":515},{"id":310,"k":"w","l":22,"n":265,"q":"Profiles w Springu pozwalają","o":["włączać i wyłączać moduły w zależności od środowiska","tworzyć użytkowników","definiować interfejs UI"],"a":0,"p":516},{"id":311,"k":"w","l":22,"n":266,"q":"Metoda connectedCallback() w Web Components jest wywoływana, gdy","o":["komponent zostaje usunięty z DOM","zmienia się atrybut komponentu","komponent zostaje dodany do DOM"],"a":2,"p":525},{"id":312,"k":"w","l":22,"n":267,"q":"Web Components są standardem","o":["W3C","ISO","IEEE"],"a":0,"p":527},{"id":313,"k":"w","l":22,"n":268,"q":"Shadow DOM, w odróżnieniu od Virtual DOM, jest","o":["mechanizmem frameworków React, Vue i Angular","standardowym mechanizmem przeglądarki","wirtualną kopią drzewa DOM"],"a":1,"p":533},{"id":314,"k":"w","l":22,"n":269,"q":"Lightning Web Components to","o":["komponenty frameworka React","implementacja Web Components z własnymi rozszerzeniami","komponenty frameworka Angular"],"a":1,"p":529},{"id":315,"k":"w","l":22,"n":270,"q":"Web Components stosuje się m.in. w","o":["micro-frontendach","relacyjnych bazach danych","systemach plików"],"a":0,"p":528}];
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var Q = DATA;
+  var N_TEST = Q.filter(function (q) { return q.k === 't'; }).length;
+  var N_NEW = Q.length - N_TEST;
+  var TAGS_T = { 1: 'Z testów · Salesforce', 2: 'Z testów · Komponenty i architektury' };
+  var LET = ['A', 'B', 'C'];
+  var KEY = 'quiz-komponenty-v1';
+  var ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var ICON_NO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  var done = {};      // id -> 1 (dobrze) | 0 (źle); obecność klucza = pytanie wypadło z puli
+  var scope = 'all';
+  var cur = null;
+  var picked = null;
+  var armed = false;
+  var armTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function fmt(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
+  function pl(n) {
+    if (n === 1) return 'pytanie';
+    var a = n % 10, b = n % 100;
+    return (a >= 2 && a <= 4 && !(b >= 12 && b <= 14)) ? 'pytania' : 'pytań';
+  }
+
+  var byId = {};
+  Q.forEach(function (q) { byId[q.id] = q; });
+
+  function inScope(q, sc) {
+    if (sc === 'all') return true;
+    if (sc === 'tests') return q.k === 't';
+    if (sc === 'new') return q.k === 'w';
+    if (sc === 't1') return q.k === 't' && q.s === 1;
+    if (sc === 't2') return q.k === 't' && q.s === 2;
+    if (sc.charAt(0) === 'w') return q.k === 'w' && q.l === +sc.slice(1);
+    return false;
+  }
+  function validScope(sc) {
+    return typeof sc === 'string' && Q.some(function (q) { return inScope(q, sc); });
+  }
+
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (s && s.done) {
+        Object.keys(s.done).forEach(function (k) { if (byId[k]) done[k] = s.done[k] ? 1 : 0; });
+      }
+      var sc = s && (s.scope || (s.filter === '1' ? 't1' : s.filter === '2' ? 't2' : 'all'));
+      if (validScope(sc)) scope = sc;
+    } catch (e) {}
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ done: done, scope: scope })); } catch (e) {}
+  }
+
+  function counts(sc) {
+    var total = 0, rem = 0, ok = 0, ans = 0;
+    Q.forEach(function (q) {
+      if (!inScope(q, sc)) return;
+      total++;
+      if (q.id in done) { ans++; if (done[q.id] === 1) ok++; } else rem++;
+    });
+    return { total: total, rem: rem, ok: ok, ans: ans };
+  }
+
+  function buildScope() {
+    var sel = $('scope');
+    function opt(v, label) {
+      var c = counts(v);
+      return '<option value="' + v + '"' + (v === scope ? ' selected' : '') + '>' + esc(label) + ' (' + c.rem + ' z ' + c.total + ')</option>';
+    }
+    var h = opt('all', 'Wszystkie pytania') + opt('tests', 'Pytania z testów') + opt('new', 'Nowe pytania z wykładów');
+    h += '<optgroup label="Testy">' + opt('t1', 'Test 1 · Salesforce') + opt('t2', 'Test 2 · Komponenty i architektury') + '</optgroup>';
+    h += '<optgroup label="Wykłady">';
+    LECT.forEach(function (t, i) {
+      var v = 'w' + (i + 1);
+      if (Q.some(function (q) { return inScope(q, v); })) h += opt(v, (i + 1) + '. ' + t);
+    });
+    h += '</optgroup>';
+    sel.innerHTML = h;
+    sel.value = scope;
+  }
+
+  function renderChrome() {
+    var c = counts(scope);
+    $('left').textContent = c.rem;
+    $('total').textContent = c.total;
+    $('ok').textContent = c.ok;
+    $('ans').textContent = c.ans;
+    $('bar').style.width = (c.total ? c.ans / c.total * 100 : 0) + '%';
+    var t = $('track');
+    t.setAttribute('aria-valuenow', c.ans);
+    t.setAttribute('aria-valuemax', c.total);
+    buildScope();
+    var any = Object.keys(done).length;
+    var r = $('reset');
+    r.disabled = any === 0;
+    r.textContent = armed ? 'Na pewno? Kliknij ponownie' : 'Resetuj pulę';
+    r.classList.toggle('armed', armed);
+  }
+
+  function endHTML() {
+    var c = counts(scope);
+    var all = counts('all');
+    if (all.rem === 0) {
+      var pct = Math.round(all.ok / all.total * 100);
+      return '<div class="end"><p class="eyebrow">Pula wyczerpana</p>' +
+        '<p class="score">' + all.ok + ' / ' + all.total + '</p>' +
+        '<p class="muted">poprawnych odpowiedzi (' + pct + '%). Wszystkie pytania zostały już wylosowane.</p>' +
+        '<button type="button" class="btn" data-act="reset">Zacznij od nowa</button></div>';
+    }
+    return '<div class="end"><p class="eyebrow">Ten zakres jest wyczerpany</p>' +
+      '<p class="score">' + c.ok + ' / ' + c.ans + '</p>' +
+      '<p class="muted">poprawnych odpowiedzi w tym zakresie. W całej puli zostało jeszcze ' + all.rem + ' ' + pl(all.rem) + '.</p>' +
+      '<div class="row"><button type="button" class="btn" data-act="all">Losuj z całej puli</button>' +
+      '<button type="button" class="btn alt" data-act="reset">Resetuj pulę</button></div></div>';
+  }
+
+  function tagOf(q) {
+    return q.k === 't' ? TAGS_T[q.s] : 'Wykład ' + q.l + ' · ' + LECT[q.l - 1];
+  }
+
+  function cardHTML() {
+    if (!cur) return endHTML();
+    var q = cur, ans = picked !== null;
+    var h = '<div class="meta"><span>' + esc(tagOf(q)) + '</span><span>nr ' + q.n + '</span></div>';
+    h += '<h2 class="q" tabindex="-1">' + fmt(q.q) + '</h2>';
+    h += '<ol class="opts">' + q.o.map(function (t, i) {
+      var cls = 'opt', mark = '';
+      if (ans) {
+        if (i === q.a) { cls += ' is-right'; mark = ICON_OK; }
+        else if (i === picked) { cls += ' is-wrong'; mark = ICON_NO; }
+        else cls += ' is-dim';
+      }
+      return '<li><button type="button" class="' + cls + '" data-i="' + i + '"' + (ans ? ' aria-disabled="true"' : '') + '>' +
+        '<span class="ltr">' + LET[i] + '</span><span class="txt">' + fmt(t) + '</span><span class="mark">' + mark + '</span></button></li>';
+    }).join('') + '</ol>';
+    if (ans) {
+      var good = picked === q.a;
+      h += '<div class="result ' + (good ? 'good' : 'bad') + '" role="status"><strong>' + (good ? 'Dobrze.' : 'Źle.') + '</strong>' +
+        (good ? '' : '<span>Poprawna odpowiedź: ' + LET[q.a] + '.</span>') + '</div>';
+      if (q.note) h += '<p class="note">Mniej pewne pytanie. ' + esc(q.note) + '</p>';
+      if (q.k === 'w') h += '<p class="note">Źródło: wykład „' + esc(LECT[q.l - 1]) + '”, strona ' + q.p + ' w pliku PDF.</p>';
+      h += '<button type="button" class="btn" data-act="next">Następne pytanie</button>';
+    } else {
+      h += '<p class="hint">Klawisze A, B, C wybierają odpowiedź.</p>';
+    }
+    return h;
+  }
+
+  function renderCard() { $('card').innerHTML = cardHTML(); }
+  function render() { renderChrome(); renderCard(); }
+
+  function next(focusQuestion) {
+    var p = Q.filter(function (q) { return !(q.id in done) && inScope(q, scope); });
+    cur = p.length ? p[Math.floor(Math.random() * p.length)] : null;
+    picked = null;
+    render();
+    if (focusQuestion) {
+      var h = $('card').querySelector('[tabindex="-1"]');
+      if (h) h.focus();
+    }
+  }
+
+  function choose(i) {
+    if (!cur || picked !== null) return;
+    picked = i;
+    done[cur.id] = (i === cur.a) ? 1 : 0;
+    save();
+    render();
+    var n = $('card').querySelector('[data-act="next"]');
+    if (n) n.focus();
+  }
+
+  function hardReset() {
+    done = {};
+    armed = false;
+    clearTimeout(armTimer);
+    save();
+    next(true);
+  }
+
+  function onReset() {
+    if (armed) { hardReset(); return; }
+    armed = true;
+    clearTimeout(armTimer);
+    armTimer = setTimeout(function () { armed = false; renderChrome(); }, 4000);
+    renderChrome();
+  }
+
+  $('scope').addEventListener('change', function (e) {
+    if (!validScope(e.target.value)) return;
+    scope = e.target.value;
+    save();
+    next(false);
+  });
+  $('reset').addEventListener('click', onReset);
+  $('card').addEventListener('click', function (e) {
+    var o = e.target.closest('.opt');
+    if (o) { choose(+o.getAttribute('data-i')); return; }
+    var a = e.target.closest('[data-act]');
+    if (!a) return;
+    var act = a.getAttribute('data-act');
+    if (act === 'next') next(true);
+    else if (act === 'all') { scope = 'all'; save(); next(true); }
+    else if (act === 'reset') hardReset();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || !cur) return;
+    if (e.target && e.target.tagName === 'SELECT') return;
+    if (picked === null) {
+      var i = e.key.length === 1 ? 'abc'.indexOf(e.key.toLowerCase()) : -1;
+      if (i > -1) { e.preventDefault(); choose(i); }
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      next(true);
+    }
+  });
+
+  $('sub').textContent = Q.length + ' pytań w puli: ' + N_TEST + ' z czterech testów i ' + N_NEW + ' nowych, napisanych do wykładów.';
+  $('total').textContent = Q.length;
+  load();
+  next(false);
+})();
+</script>
+</body>
+</html>
