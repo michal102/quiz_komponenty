@@ -180,7 +180,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 
   <article class="card" id="card" aria-live="polite"></article>
 
-  <p class="foot">Materiały z testów nie zawierały klucza odpowiedzi. Klucz powstał na podstawie wykładów, a pytania oznaczone jako mniej pewne warto sprawdzić w notatkach. Pytania z wykładów mają podaną stronę w pliku PDF. Postęp zapisuje się w tej przeglądarce, a reset czyści całą pulę.</p>
+  <p class="foot">Materiały z testów nie zawierały klucza odpowiedzi. Klucz powstał na podstawie wykładów, a pytania oznaczone jako mniej pewne warto sprawdzić w notatkach. Pytania z wykładów mają podaną stronę w pliku PDF. Postęp zapisuje się w tej przeglądarce, a reset czyści tylko wybrany zakres (przy zakresie „Wszystkie pytania” całą pulę).</p>
 </main>
 
 <script>
@@ -286,10 +286,10 @@ var DATA = [{"id":1,"k":"t","s":1,"n":1,"q":"Chmura Salesforce dedykowana zarzą
     t.setAttribute('aria-valuenow', c.ans);
     t.setAttribute('aria-valuemax', c.total);
     buildScope();
-    var any = Object.keys(done).length;
+    var any = c.ans;
     var r = $('reset');
     r.disabled = any === 0;
-    r.textContent = armed ? 'Na pewno? Kliknij ponownie' : 'Resetuj pulę';
+    r.textContent = armed ? 'Na pewno? Kliknij ponownie' : (scope === 'all' ? 'Resetuj pulę' : 'Resetuj ten zakres');
     r.classList.toggle('armed', armed);
   }
 
@@ -301,13 +301,13 @@ var DATA = [{"id":1,"k":"t","s":1,"n":1,"q":"Chmura Salesforce dedykowana zarzą
       return '<div class="end"><p class="eyebrow">Pula wyczerpana</p>' +
         '<p class="score">' + all.ok + ' / ' + all.total + '</p>' +
         '<p class="muted">poprawnych odpowiedzi (' + pct + '%). Wszystkie pytania zostały już wylosowane.</p>' +
-        '<button type="button" class="btn" data-act="reset">Zacznij od nowa</button></div>';
+        '<button type="button" class="btn" data-act="resetall">Zacznij od nowa</button></div>';
     }
     return '<div class="end"><p class="eyebrow">Ten zakres jest wyczerpany</p>' +
       '<p class="score">' + c.ok + ' / ' + c.ans + '</p>' +
       '<p class="muted">poprawnych odpowiedzi w tym zakresie. W całej puli zostało jeszcze ' + all.rem + ' ' + pl(all.rem) + '.</p>' +
       '<div class="row"><button type="button" class="btn" data-act="all">Losuj z całej puli</button>' +
-      '<button type="button" class="btn alt" data-act="reset">Resetuj pulę</button></div></div>';
+      '<button type="button" class="btn alt" data-act="reset">Resetuj ten zakres</button></div></div>';
   }
 
   function tagOf(q) {
@@ -366,8 +366,9 @@ var DATA = [{"id":1,"k":"t","s":1,"n":1,"q":"Chmura Salesforce dedykowana zarzą
     if (n) n.focus();
   }
 
-  function hardReset() {
-    done = {};
+  function hardReset(everything) {
+    if (everything || scope === 'all') done = {};
+    else Q.forEach(function (q) { if (inScope(q, scope)) delete done[q.id]; });
     armed = false;
     clearTimeout(armTimer);
     save();
@@ -398,6 +399,7 @@ var DATA = [{"id":1,"k":"t","s":1,"n":1,"q":"Chmura Salesforce dedykowana zarzą
     if (act === 'next') next(true);
     else if (act === 'all') { scope = 'all'; save(); next(true); }
     else if (act === 'reset') hardReset();
+    else if (act === 'resetall') hardReset(true);
   });
   document.addEventListener('keydown', function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || !cur) return;
